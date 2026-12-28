@@ -40,6 +40,10 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          # Crash reporting (Sentry). Optional: with no secret the build simply
+          # ships without reporting. The SHA tags each report with its deploy.
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+          VITE_APP_VERSION: ${{ github.sha }}
         run: npm run build
 
       - name: Publish to gh-pages branch
