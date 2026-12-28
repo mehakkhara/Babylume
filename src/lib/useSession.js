@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase, isSupabaseConfigured } from './supabase'
+import { setReportingUser } from './errorReporting'
 
 // Tracks the current Supabase auth session.
 // - status: 'loading' until the initial getSession() resolves, then 'ready'
@@ -70,6 +71,10 @@ export function useSession() {
       sub.subscription.unsubscribe()
     }
   }, [])
+
+  // Tag crash reports with the opaque account id (never the email) so one
+  // parent's repeat crashes group together in Sentry.
+  useEffect(() => { setReportingUser(session?.user?.id ?? null) }, [session])
 
   return { status, session, passwordRecovery, endPasswordRecovery: () => setPasswordRecovery(false) }
 }
