@@ -55,7 +55,7 @@ const BANDS = [
     ],
     books: [
       { title: 'Black & White',  author: 'Tana Hoban',      why: 'Bold shapes to look at, with no words needed.' },
-      { title: 'Look, Look!',    author: 'Peter Linenthal', why: 'Strong, simple pictures to prop up and gaze at.' },
+      { title: 'Look Look!',     author: 'Peter Linenthal', why: 'Strong, simple pictures to prop up and gaze at.' },
       { title: 'Baby Faces',     author: 'Margaret Miller', why: "Photographs of other babies' faces, a newborn's favourite subject." },
     ],
   },
