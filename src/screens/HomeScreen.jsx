@@ -175,8 +175,8 @@ export default function HomeScreen({ profile, onOpen, onOpenJournal, photoVersio
         </div>
       </Card>
 
-      {/* Today's moment: a photo or a line straight into the journal, no form. */}
-      <QuickMoment profile={profile} onSaved={handleQuickSaved} onOpenPhotoHunt={() => onOpen('photoHunt')} onOpenJournal={onOpenJournal} />
+      {/* The journal card: a photo or a line saved straight from Today, no form. */}
+      <QuickMoment profile={profile} today={today} onSaved={handleQuickSaved} onOpenPhotoHunt={() => onOpen('photoHunt')} onOpenJournal={onOpenJournal} />
 
       {/* Tonight's story. */}
       <Card onClick={() => tonight && onOpen('story', { story: tonight })} style={{ marginTop: '10px' }} padding="14px">
