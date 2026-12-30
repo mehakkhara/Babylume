@@ -12,6 +12,7 @@ import ProfileScreen from './screens/ProfileScreen'
 import SavedTipsScreen from './screens/SavedTipsScreen'
 import BrowseScreen from './screens/BrowseScreen'
 import MonthScreen from './screens/MonthScreen'
+import PicksScreen from './screens/PicksScreen'
 import ChecklistsScreen from './screens/ChecklistsScreen'
 import ChecklistDetail from './screens/ChecklistDetail'
 import StoryReader from './screens/StoryReader'
@@ -203,6 +204,7 @@ export default function App() {
     else if (name === 'checklist') page = <ChecklistDetail id={params.id} profile={profile} onBack={pop} />
     else if (name === 'savedTips') page = <SavedTipsScreen profile={profile} onBack={pop} onOpenTip={tip => push('tip', { tip, kind: 'saved' })} />
     else if (name === 'month') page = <MonthScreen profile={profile} onBack={pop} />
+    else if (name === 'picks') page = <PicksScreen profile={profile} onBack={pop} />
     else if (name === 'browse') page = <BrowseScreen profile={profile} onBack={pop} onOpenTip={tip => push('tip', { tip, kind: 'browse' })} />
     else if (name === 'editProfile') page = <OnboardingScreen onComplete={async p => { await handleProfileChange(p); pop() }} />
     else if (name === 'story') page = <StoryReader story={params.story} profile={profile} onClose={pop} />

@@ -8,6 +8,7 @@ import { pickDailyTip, pickDailyActivity, clampMonth } from '../lib/dailyTip'
 import { dueChecklists, itemCount } from '../data/checklists'
 import { loadProgress, doneCount, isComplete, isHidden } from '../lib/checklistProgress'
 import { overviewForMonth } from '../data/monthOverview'
+import { featuredForAge } from '../data/ageSuggestions'
 import { getTodayMoods } from '../lib/moodLog'
 import { BABY_STATES } from '../data/babyStates'
 import { getBabyPhoto, latestJournalPhotoUrl } from '../lib/babyPhoto'
@@ -76,6 +77,7 @@ export default function HomeScreen({ profile, onOpen, onOpenJournal, photoVersio
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `today` re-picks at midnight
   const activity = useMemo(() => pickDailyActivity(month), [month, today])
   const overview = overviewForMonth(month)
+  const featured = featuredForAge(ageInMonths)
   // To-dos: checklists due for this age that aren't finished or hidden.
   const todos = useMemo(() => {
     const p = loadProgress()
@@ -189,30 +191,34 @@ export default function HomeScreen({ profile, onOpen, onOpenJournal, photoVersio
         </div>
       </Card>
 
-      {/* This month: what to expect (free, always one tap away) and anything due now. */}
+      {/* This month: what to expect, books and toys (both free, one tap away), and anything due now. */}
       <SectionHeader title="This month" action="Browse by month" onAction={() => onOpen('browse')} style={{ marginTop: '18px' }} />
-      {(overview || todos.length > 0) && (
-        <Card padding="4px 14px">
-          {overview && (
-            <ListRow
-              emoji="📅" hue="mint" title={`Month ${month}: what to expect`}
-              subtitle={personalize(overview.headsUp, profile)}
-              onClick={() => onOpen('month')}
-              last={todos.length === 0}
-            />
-          )}
-          {todos.slice(0, 2).map(({ c, done, total }, i, arr) => (
-            <ListRow
-              key={c.id}
-              emoji={c.emoji} hue={c.hue}
-              title={personalize(c.title, profile)}
-              subtitle={done === 0 ? personalize(c.intro, profile) : `${done} of ${total} done`}
-              onClick={() => onOpen('checklist', { id: c.id })}
-              last={i === arr.length - 1}
-            />
-          ))}
-        </Card>
-      )}
+      <Card padding="4px 14px">
+        {overview && (
+          <ListRow
+            emoji="📅" hue="mint" title={`Month ${month}: what to expect`}
+            subtitle={personalize(overview.headsUp, profile)}
+            onClick={() => onOpen('month')}
+          />
+        )}
+        {/* Books and toys for this age: free, like "what to expect". */}
+        <ListRow
+          emoji="🧩" hue="peach" title="Books and toys"
+          subtitle={`This month: ${featured.toy.find} and ${featured.book.title}`}
+          onClick={() => onOpen('picks')}
+          last={todos.length === 0}
+        />
+        {todos.slice(0, 2).map(({ c, done, total }, i, arr) => (
+          <ListRow
+            key={c.id}
+            emoji={c.emoji} hue={c.hue}
+            title={personalize(c.title, profile)}
+            subtitle={done === 0 ? personalize(c.intro, profile) : `${done} of ${total} done`}
+            onClick={() => onOpen('checklist', { id: c.id })}
+            last={i === arr.length - 1}
+          />
+        ))}
+      </Card>
 
       {/* A memory resurfaced from ~N months ago, when one exists */}
       <div style={{ marginTop: '14px' }}>
