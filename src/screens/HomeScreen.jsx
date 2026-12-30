@@ -14,10 +14,8 @@ import { getBabyPhoto, latestJournalPhotoUrl } from '../lib/babyPhoto'
 import { greetingForHour, isBedtimeHour } from '../lib/timeOfDay'
 import { personalize } from '../lib/pronouns'
 import { sourceLabel } from '../lib/disclaimer'
-import { getEntries } from '../data/journalStore'
-import { pickFlashback } from '../components/Flashback'
 import Flashback from '../components/Flashback'
-import MemoryForm from '../components/MemoryForm'
+import QuickMoment from '../components/QuickMoment'
 import { markCheckIn, dayKey } from '../lib/streak'
 import { hasSeenTipToday, markTipSeenToday } from '../lib/tipCard'
 import { Screen, Card, ListRow, Avatar, SectionHeader, PrimaryButton, SecondaryButton, IconTile } from '../components/ui'
@@ -30,10 +28,8 @@ export default function HomeScreen({ profile, onOpen, onOpenJournal, photoVersio
   const month = clampMonth(ageInMonths)
   const [hour, setHour] = useState(() => new Date().getHours())
   const [moods, setMoods] = useState(() => getTodayMoods())
-  const [adding, setAdding] = useState(false)
-  const [savedNote, setSavedNote] = useState(null)
+  const [savedNote, setSavedNote] = useState(null)       // bumps on every save, so the photo below re-reads
   const [heroUrl, setHeroUrl] = useState(() => getBabyPhoto())
-  const [flashback, setFlashback] = useState(null)
   // Today's tip stays in full on the screen all day; "Got it" only marks it
   // read (and counts the check-in), it no longer collapses the card.
   const [gotIt, setGotIt] = useState(() => hasSeenTipToday())
@@ -73,12 +69,6 @@ export default function HomeScreen({ profile, onOpen, onOpenJournal, photoVersio
     return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl) }
   }, [photoVersion, savedNote])
 
-  useEffect(() => {
-    let cancelled = false
-    getEntries().then(entries => { if (!cancelled) setFlashback(pickFlashback(entries)) }).catch(() => {})
-    return () => { cancelled = true }
-  }, [savedNote])
-
   // Tip of the day rotates through every advice tip for the month (activities
   // have their own row below).
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `today` re-picks at midnight
@@ -108,8 +98,8 @@ export default function HomeScreen({ profile, onOpen, onOpenJournal, photoVersio
     onOpen('tip', { tip, kind: 'tip' })
   }
 
-  function handleMemorySaved(first) {
-    setAdding(false)
+  // The quick card confirms its own saves, so only the streak and photo follow.
+  function handleQuickSaved() {
     markCheckIn('photo')
     setSavedNote(Date.now())
   }
@@ -185,21 +175,19 @@ export default function HomeScreen({ profile, onOpen, onOpenJournal, photoVersio
         </div>
       </Card>
 
-      {/* Journal and Read, side by side. */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '10px' }}>
-        <Card onClick={() => setAdding(true)} padding="12px">
-          <IconTile emoji="🧸" hue="peach" size={32} />
-          <p style={{ ...type.bodyStrong, fontSize: '13.5px', marginTop: '10px' }}>Journal</p>
-          <p style={{ ...type.small, marginTop: '2px' }}>
-            {flashback ? `${flashback.monthsAgo === 1 ? 'One month' : `${flashback.monthsAgo} months`} ago today · add a moment` : "Add today's moment"}
-          </p>
-        </Card>
-        <Card onClick={() => tonight && onOpen('story', { story: tonight })} padding="12px">
-          <IconTile emoji="🌙" hue="sky" size={32} />
-          <p style={{ ...type.bodyStrong, fontSize: '13.5px', marginTop: '10px' }}>{isBedtimeHour(hour) ? 'Read tonight' : 'Read at bedtime'}</p>
-          <p style={{ ...type.small, marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tonight ? tonight.title : 'A bedtime story'}</p>
-        </Card>
-      </div>
+      {/* Today's moment: a photo or a line straight into the journal, no form. */}
+      <QuickMoment profile={profile} onSaved={handleQuickSaved} onOpenPhotoHunt={() => onOpen('photoHunt')} onOpenJournal={onOpenJournal} />
+
+      {/* Tonight's story. */}
+      <Card onClick={() => tonight && onOpen('story', { story: tonight })} style={{ marginTop: '10px' }} padding="14px">
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <IconTile emoji="🌙" hue="sky" size={40} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <p style={type.bodyStrong}>{isBedtimeHour(hour) ? 'Read tonight' : 'Read at bedtime'}</p>
+            <p style={{ ...type.small, marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tonight ? tonight.title : 'A bedtime story'}</p>
+          </div>
+        </div>
+      </Card>
 
       {/* This month: what to expect (free, always one tap away) and anything due now. */}
       <SectionHeader title="This month" action="Browse by month" onAction={() => onOpen('browse')} style={{ marginTop: '18px' }} />
@@ -230,19 +218,6 @@ export default function HomeScreen({ profile, onOpen, onOpenJournal, photoVersio
       <div style={{ marginTop: '14px' }}>
         <Flashback profile={profile} onOpenJournal={onOpenJournal} />
       </div>
-
-      {savedNote && (
-        <p style={{ ...type.small, textAlign: 'center', marginTop: '10px', color: color.success, fontWeight: 600 }}>
-          ✓ Saved to your journal ·{' '}
-          <button onClick={onOpenJournal} style={{ border: 'none', background: 'none', color: color.primary, fontWeight: 600, cursor: 'pointer', padding: 0, fontFamily: 'inherit', fontSize: '12px' }}>
-            View in journal →
-          </button>
-        </p>
-      )}
-
-      {adding && (
-        <MemoryForm profile={profile} onClose={() => setAdding(false)} onSaved={handleMemorySaved} />
-      )}
     </Screen>
   )
 }
