@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase, isSupabaseConfigured } from './supabase'
 import { setReportingUser } from './errorReporting'
+import { isRecoveryPending, markRecoveryPending, clearRecoveryPending } from './authLanding'
 
 // Tracks the current Supabase auth session.
 // - status: 'loading' until the initial getSession() resolves, then 'ready'
@@ -14,19 +15,16 @@ function isAuthRejection(error) {
   return error?.status === 401 || error?.status === 403
 }
 
-// True while the person arrived via a "reset your password" email and hasn't
-// picked a new one yet. Supabase signs them in from the link and then fires a
-// PASSWORD_RECOVERY event; we also peek at the URL hash in case the event beat
-// our listener to it.
-function arrivedFromRecoveryLink() {
-  if (typeof window === 'undefined') return false
-  return /type=recovery/.test(window.location.hash)
-}
+// "Password recovery" is true while the person arrived via a "reset your
+// password" email and hasn't picked a new one yet. Supabase signs them in from
+// the link and fires a PASSWORD_RECOVERY event; authLanding.js also notes it
+// for the life of the tab, because the URL hash that says so is wiped as soon
+// as Supabase reads it and would not survive the app reloading itself.
 
 export function useSession() {
   const [status, setStatus] = useState(isSupabaseConfigured ? 'loading' : 'ready')
   const [session, setSession] = useState(null)
-  const [passwordRecovery, setPasswordRecovery] = useState(arrivedFromRecoveryLink)
+  const [passwordRecovery, setPasswordRecovery] = useState(isRecoveryPending)
 
   useEffect(() => {
     if (!isSupabaseConfigured) return
@@ -56,14 +54,17 @@ export function useSession() {
       }
 
       if (cancelled) return
+      // Nobody is signed in, so there is no reset to finish. Without this a
+      // leftover note would show the reset screen after an ordinary sign-in.
+      if (!stored) { clearRecoveryPending(); setPasswordRecovery(false) }
       setSession(stored)
       setStatus('ready')
     })
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, next) => {
       setSession(next ?? null)
-      if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true)
-      if (event === 'SIGNED_OUT') setPasswordRecovery(false)
+      if (event === 'PASSWORD_RECOVERY') { markRecoveryPending(); setPasswordRecovery(true) }
+      if (event === 'SIGNED_OUT') { clearRecoveryPending(); setPasswordRecovery(false) }
     })
 
     return () => {
@@ -76,7 +77,7 @@ export function useSession() {
   // parent's repeat crashes group together in Sentry.
   useEffect(() => { setReportingUser(session?.user?.id ?? null) }, [session])
 
-  return { status, session, passwordRecovery, endPasswordRecovery: () => setPasswordRecovery(false) }
+  return { status, session, passwordRecovery, endPasswordRecovery: () => { clearRecoveryPending(); setPasswordRecovery(false) } }
 }
 
 export async function signOut() {

@@ -1,3 +1,6 @@
+// Must come first: it reads the email-link result out of the URL before the
+// Supabase client below consumes and clears it.
+import './authLanding'
 import { createClient } from '@supabase/supabase-js'
 
 const url = import.meta.env.VITE_SUPABASE_URL
