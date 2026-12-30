@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { LOGO_URL } from '../lib/brand'
+import { linkError, clearLinkErrorFromUrl } from '../lib/authLanding'
 import { PRIVACY_URL, TERMS_URL } from '../lib/disclaimer'
 
 export default function AuthScreen() {
@@ -9,8 +10,12 @@ export default function AuthScreen() {
   const [mode, setMode] = useState('signin') // 'signin' | 'signup'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [phase, setPhase] = useState('idle') // 'idle' | 'submitting' | 'magicLinkSent' | 'confirmEmail' | 'resetSent' | 'error'
-  const [errorMsg, setErrorMsg] = useState('')
+  // If they got here from an email link that had expired, open on that message
+  // rather than a silent sign-in form.
+  const [phase, setPhase] = useState(linkError ? 'error' : 'idle') // 'idle' | 'submitting' | 'magicLinkSent' | 'confirmEmail' | 'resetSent' | 'error'
+  const [errorMsg, setErrorMsg] = useState(linkError)
+
+  useEffect(() => { clearLinkErrorFromUrl() }, [])
 
   async function handlePasswordSubmit(e) {
     e.preventDefault()
