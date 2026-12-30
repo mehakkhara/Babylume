@@ -42,6 +42,15 @@ export default function GrowthScreen({ profile, onProfileChange, onOpen }) {
     .filter(Boolean)
     .slice(0, 3)
 
+  // Overview's shortcut: jump to Health with the cursor in the weight box.
+  const [focusAdd, setFocusAdd] = useState(false)
+  function openMeasure() {
+    setFocusAdd(true)
+    setDomain(null)
+    setSegment('health')
+    window.scrollTo({ top: 0, behavior: 'auto' })
+  }
+
   function openDomain(key) {
     setDomain(key)
     setSegment('milestones')
@@ -58,7 +67,7 @@ export default function GrowthScreen({ profile, onProfileChange, onOpen }) {
         <IconButton label="Your profile" onClick={() => onOpen('profile')}>👤</IconButton>
       </div>
 
-      <SegmentedControl options={SEGMENTS} value={segment} onChange={v => { setSegment(v); if (v !== 'milestones') setDomain(null) }} />
+      <SegmentedControl options={SEGMENTS} value={segment} onChange={v => { setFocusAdd(false); setSegment(v); if (v !== 'milestones') setDomain(null) }} />
 
       {segment === 'overview' && (
         <div style={{ marginTop: '16px' }}>
@@ -72,6 +81,18 @@ export default function GrowthScreen({ profile, onProfileChange, onOpen }) {
               <button onClick={() => onOpen('editProfile')} style={{ border: 'none', background: 'none', color: color.primary, fontSize: '13px', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', padding: '6px 0' }}>
                 Edit
               </button>
+            </div>
+          </Card>
+
+          {/* Shortcut to logging a weight or length. */}
+          <Card onClick={openMeasure} padding="14px" style={{ marginBottom: '14px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <IconTile emoji="⚖️" hue="mint" size={40} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <p style={type.bodyStrong}>Add weight or length</p>
+                <p style={{ ...type.small, marginTop: '2px' }}>After a check-up or a weigh-in at home</p>
+              </div>
+              <span aria-hidden="true" style={{ color: color.lavender, fontSize: '20px' }}>›</span>
             </div>
           </Card>
 
@@ -144,7 +165,7 @@ export default function GrowthScreen({ profile, onProfileChange, onOpen }) {
 
       {segment === 'health' && (
         <div style={{ marginTop: '16px' }}>
-          <GrowthHealth profile={profile} onProfileChange={onProfileChange} />
+          <GrowthHealth profile={profile} onProfileChange={onProfileChange} focusAdd={focusAdd} />
         </div>
       )}
     </Screen>
