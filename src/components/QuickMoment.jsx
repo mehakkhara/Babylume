@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { addEntry, updateEntry } from '../data/journalStore'
 import { saveMediaEntries } from '../lib/journalSave'
+import { startersForDay } from '../data/journalPrompts'
+import { dayIndex } from '../lib/dailyTip'
+import { personalize } from '../lib/pronouns'
 import { Card, IconTile } from './ui'
 import { color, gradient, type } from '../theme'
 
@@ -38,12 +41,18 @@ function PhotosIcon() {
 // becomes its note; a line typed just after is added to the photo that was
 // just saved. Nothing asks for a date, a crop or a confirmation. Photos keep
 // the date they were taken and get the automatic crop, and all of it can be
-// changed later from the Journal. The link in the corner leads to this
+// changed later from the Journal.
+//
+// Under the line sits a row of sentence starters ("Today we…", "Mia loved…").
+// A tap drops the words into the line so she only has to finish it. They are
+// openers rather than questions, so none of them can be the wrong one to ask.
+// The link in the corner leads to this
 // month's photo hunt, for the days she wants an idea of what to capture.
 //   onSaved()       — after anything is stored (Today refreshes its photo/streak)
 //   onOpenPhotoHunt() — open this month's photo hunt
 //   onOpenJournal() — "View" on the saved line
-export default function QuickMoment({ profile, onSaved, onOpenPhotoHunt, onOpenJournal }) {
+//   today           — Today's day key; a new day reorders the starters
+export default function QuickMoment({ profile, onSaved, onOpenPhotoHunt, onOpenJournal, today }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -52,6 +61,24 @@ export default function QuickMoment({ profile, onSaved, onOpenPhotoHunt, onOpenJ
   const [last, setLast] = useState(null)
 
   const babyName = (profile?.babyName || '').trim() || 'your baby'
+  // "Mia's journal", or plain "Journal" before the baby has a name.
+  const journalTitle = (profile?.babyName || '').trim() ? `${profile.babyName.trim()}'s journal` : 'Journal'
+  const inputRef = useRef(null)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `today` reorders at midnight
+  const starters = useMemo(() => startersForDay(dayIndex()).map(s => personalize(s, profile)), [today, profile])
+  // The starter she last tapped in: swapped out if she taps another before
+  // writing anything of her own, left alone once she has.
+  const lastStarter = useRef('')
+
+  // Focus first, inside the tap, so phones raise the keyboard.
+  function startWith(starter) {
+    inputRef.current?.focus()
+    if (!text.trim() || text === lastStarter.current) {
+      setText(starter)
+      lastStarter.current = starter
+    }
+  }
+
   const awaitingNote = Boolean(last && !last.hasNote)
 
   useEffect(() => {
@@ -126,10 +153,10 @@ export default function QuickMoment({ profile, onSaved, onOpenPhotoHunt, onOpenJ
   return (
     <Card padding="14px" style={{ marginTop: '10px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-        <IconTile emoji="🧸" hue="peach" size={40} />
+        <IconTile emoji="📔" hue="peach" size={40} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <p style={type.bodyStrong}>Today's moment</p>
-          <p style={{ ...type.small, marginTop: '2px' }}>A photo, a line, or both</p>
+          <p style={{ ...type.bodyStrong, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{journalTitle}</p>
+          <p style={{ ...type.small, marginTop: '2px' }}>Add a photo, a line, or both</p>
         </div>
         <button
           type="button"
@@ -145,6 +172,7 @@ export default function QuickMoment({ profile, onSaved, onOpenPhotoHunt, onOpenJ
         <label htmlFor="quick-moment-library" aria-label="Choose from your photos" style={iconBtn}><PhotosIcon /></label>
         <div style={{ flex: 1, minWidth: 0, position: 'relative' }}>
           <input
+            ref={inputRef}
             type="text"
             value={text}
             onChange={e => setText(e.target.value)}
@@ -178,6 +206,28 @@ export default function QuickMoment({ profile, onSaved, onOpenPhotoHunt, onOpenJ
         <input id="quick-moment-camera" type="file" accept="image/*" capture="environment" disabled={busy} onChange={handleFiles} style={hiddenInput} />
         <input id="quick-moment-library" type="file" accept="image/*,video/*" multiple disabled={busy} onChange={handleFiles} style={hiddenInput} />
       </form>
+
+      {/* Sentence starters: tap one to begin the line with it. Scrolls sideways. */}
+      <div
+        aria-label="Ways to start"
+        style={{ display: 'flex', gap: '6px', overflowX: 'auto', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch', margin: '10px -14px 0', padding: '0 14px' }}
+      >
+        {starters.map(starter => (
+          <button
+            key={starter}
+            type="button"
+            onClick={() => startWith(starter)}
+            disabled={busy}
+            style={{
+              flex: '0 0 auto', padding: '7px 12px', borderRadius: '999px', border: 'none',
+              background: '#f1f2f5', color: '#4b5563', cursor: 'pointer',
+              fontFamily: 'inherit', fontSize: '13px', fontWeight: 600, whiteSpace: 'nowrap',
+            }}
+          >
+            {starter.trim().replace(/:$/, '')}…
+          </button>
+        ))}
+      </div>
 
       {busy && <p style={{ ...type.small, marginTop: '10px' }}>Saving…</p>}
 

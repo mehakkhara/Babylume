@@ -1,21 +1,25 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { WHO, getPercentile, ordinal, monthsBetween } from '../data/whoStandards'
 import { readState, writeState } from '../lib/syncedStore'
 
 const MONTHS25 = Array.from({ length: 25 }, (_, i) => i)
+const LB_PER_KG = 2.205
+const CM_PER_IN = 2.54
 
-function GrowthChart({ entries, sex, metric }) {
+function GrowthChart({ entries, sex, metric, unit }) {
   const W = 320, H = 200
   const PL = 40, PR = 22, PT = 10, PB = 28
   const PW = W - PL - PR
   const PH = H - PT - PB
 
   const isWeight = metric === 'weight'
-  // WHO data is in kg; display weight in lbs
-  const KG_TO_LBS = 2.205
-  const cv = v => isWeight ? v * KG_TO_LBS : v
-  const yMin = isWeight ? 1.5 * KG_TO_LBS : 43
-  const yMax = isWeight ? 17  * KG_TO_LBS : 97
+  // Everything is plotted in WHO's units (kg, cm). Measurements are stored as
+  // pounds and centimetres, so weights convert on the way in; the chosen unit
+  // only decides what the axis labels say.
+  const yMin = isWeight ? 1.5 : 43
+  const yMax = isWeight ? 17 : 97
+  const cv = v => v
+  const perUnit = isWeight ? (unit === 'kg' ? 1 : 1 / LB_PER_KG) : (unit === 'in' ? CM_PER_IN : 1)
 
   const data = WHO[metric][sex === 'M' ? 'boys' : 'girls']
 
@@ -34,16 +38,19 @@ function GrowthChart({ entries, sex, metric }) {
   const babyPts = entries
     .filter(e => e[metric] != null && e.ageMonths >= 0 && e.ageMonths <= 24)
     .sort((a, b) => a.ageMonths - b.ageMonths)
-    .map(e => ({ x: toX(e.ageMonths), y: toY(e[metric]) }))
+    .map(e => ({ x: toX(e.ageMonths), y: toY(isWeight ? e.weight / LB_PER_KG : e.height) }))
 
-  const yLabels = isWeight ? [5, 10, 15, 20, 25, 30, 35] : [45, 55, 65, 75, 85, 95]
+  // Axis ticks in the chosen unit.
+  const yLabels = isWeight
+    ? (unit === 'kg' ? [2, 4, 6, 8, 10, 12, 14, 16] : [5, 10, 15, 20, 25, 30, 35])
+    : (unit === 'in' ? [18, 22, 26, 30, 34, 38] : [45, 55, 65, 75, 85, 95])
   const xLabels = [0, 6, 12, 18, 24]
 
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block' }}>
       {/* Subtle grid */}
       {yLabels.map(v => (
-        <line key={v} x1={PL} y1={toY(v).toFixed(1)} x2={W - PR} y2={toY(v).toFixed(1)}
+        <line key={v} x1={PL} y1={toY(v * perUnit).toFixed(1)} x2={W - PR} y2={toY(v * perUnit).toFixed(1)}
           stroke="#f0eeff" strokeWidth="1" />
       ))}
 
@@ -66,7 +73,7 @@ function GrowthChart({ entries, sex, metric }) {
 
       {/* Y labels */}
       {yLabels.map(v => (
-        <text key={v} x={PL - 4} y={toY(v) + 3.5} textAnchor="end" fontSize="8.5" fill="#9ca3af">
+        <text key={v} x={PL - 4} y={toY(v * perUnit) + 3.5} textAnchor="end" fontSize="8.5" fill="#9ca3af">
           {v}
         </text>
       ))}
@@ -101,15 +108,87 @@ function loadEntries() {
   return readState('growthEntries', [])
 }
 
+// Measurements are always stored as decimal pounds and centimetres. The units
+// below are only how this device shows them and takes them in, so switching
+// never changes a saved number. Kept per device, like other display choices.
+const UNITS_KEY = 'growthUnits'
+function loadUnits() {
+  try {
+    const u = JSON.parse(localStorage.getItem(UNITS_KEY) || '{}')
+    return { weight: u.weight === 'kg' ? 'kg' : 'lb', length: u.length === 'in' ? 'in' : 'cm' }
+  } catch {
+    return { weight: 'lb', length: 'cm' }
+  }
+}
+function saveUnits(units) {
+  try { localStorage.setItem(UNITS_KEY, JSON.stringify(units)) } catch { /* shown for this visit only */ }
+}
+
+// "18 lb 6 oz", the way the clinic says it, or "8.34 kg".
+function formatWeight(lbs, unit) {
+  if (unit === 'kg') return `${(lbs / LB_PER_KG).toFixed(2)} kg`
+  const totalOz = Math.round(lbs * 16)
+  const lb = Math.floor(totalOz / 16)
+  const oz = totalOz % 16
+  return oz ? `${lb} lb ${oz} oz` : `${lb} lb`
+}
+
+function formatLength(cm, unit) {
+  return unit === 'in' ? `${(cm / CM_PER_IN).toFixed(1)} in` : `${cm} cm`
+}
+
+// Two-way switch that sits beside a field label.
+function UnitSwitch({ options, value, onChange, label }) {
+  return (
+    <span role="group" aria-label={label} style={{ display: 'inline-flex', background: '#f3f4f6', borderRadius: '8px', padding: '2px' }}>
+      {options.map(o => (
+        <button key={o.value} type="button" onClick={() => onChange(o.value)} aria-pressed={value === o.value} style={{
+          border: 'none', borderRadius: '6px', padding: '3px 8px', fontSize: '11px', fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer',
+          background: value === o.value ? '#fff' : 'transparent', color: value === o.value ? '#1e1b4b' : '#9ca3af',
+          boxShadow: value === o.value ? '0 1px 4px rgba(100,100,180,0.18)' : 'none',
+        }}>
+          {o.label}
+        </button>
+      ))}
+    </span>
+  )
+}
+
+function todayInput() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 // Health segment of the Growth screen: WHO percentiles, the chart, and the
-// measurement log. Lifted out of the old StatsScreen unchanged.
-export default function GrowthHealth({ profile, onProfileChange }) {
+// measurement log.
+//
+// Adding a measurement is the first thing on the page: weight, length, Save.
+// The date is today unless she changes it. No button to open a form first.
+// Each field has a unit switch (lb·oz or kg, cm or in); the tiles, chart and
+// history follow whichever is chosen.
+//   focusAdd — put the cursor in the weight box on arrival (Overview's shortcut)
+export default function GrowthHealth({ profile, onProfileChange, focusAdd = false }) {
   const [entries, setEntries] = useState(loadEntries)
   const [metric, setMetric] = useState('weight')
-  const [showForm, setShowForm] = useState(false)
-  const [formDate, setFormDate] = useState(new Date().toISOString().split('T')[0])
-  const [formWeight, setFormWeight] = useState('')
+  const [formDate, setFormDate] = useState(todayInput)
+  const [showDate, setShowDate] = useState(false)
+  const [units, setUnits] = useState(loadUnits)
+  const [formLb, setFormLb] = useState('')
+  const [formKg, setFormKg] = useState('')
+  const [formOz, setFormOz] = useState('')
   const [formHeight, setFormHeight] = useState('')
+  const [justSaved, setJustSaved] = useState(false)
+  const lbRef = useRef(null)
+
+  useEffect(() => {
+    if (focusAdd) lbRef.current?.focus()
+  }, [focusAdd])
+
+  useEffect(() => {
+    if (!justSaved) return
+    const t = setTimeout(() => setJustSaved(false), 4000)
+    return () => clearTimeout(t)
+  }, [justSaved])
 
   const { babyName, dateOfBirth } = profile
   const sex = profile.babySex || null
@@ -128,16 +207,46 @@ export default function GrowthHealth({ profile, onProfileChange }) {
     }
   }
 
-  function saveEntry() {
-    const weight = formWeight ? parseFloat(formWeight) : null
-    const height = formHeight ? parseFloat(formHeight) : null
-    if (!formDate || (weight == null && height == null)) return
+  // Changing a unit clears that field: a half-typed number would mean
+  // something else in the new unit.
+  function chooseUnit(kind, value) {
+    if (units[kind] === value) return
+    const next = { ...units, [kind]: value }
+    setUnits(next)
+    saveUnits(next)
+    if (kind === 'weight') { setFormLb(''); setFormOz(''); setFormKg('') } else setFormHeight('')
+  }
+
+  // What she has typed, as the numbers that get stored: pounds and
+  // centimetres whatever the unit on screen (null = left blank).
+  const num = v => (v === '' ? null : parseFloat(v))
+  const lb = num(formLb), oz = num(formOz), kg = num(formKg), len = num(formHeight)
+  const weight = units.weight === 'kg'
+    ? (kg == null ? null : Math.round(kg * LB_PER_KG * 100) / 100)
+    : (lb == null && oz == null ? null : Math.round(((lb || 0) + (oz || 0) / 16) * 100) / 100)
+  const height = len == null ? null : (units.length === 'in' ? Math.round(len * CM_PER_IN * 10) / 10 : len)
+  const formProblem =
+    (units.weight === 'lb' && lb != null && !(lb >= 0 && lb <= 70)) ? 'Pounds should be between 0 and 70.'
+    : (units.weight === 'lb' && oz != null && !(oz >= 0 && oz < 16)) ? 'Ounces go from 0 to 15.'
+    : (units.weight === 'kg' && kg != null && !(kg > 0 && kg <= 32)) ? 'Weight should be between 0 and 32 kg.'
+    : (weight != null && !(weight > 0)) ? 'Enter a weight above zero.'
+    : (height != null && !(height > 0 && height <= 120)) ? (units.length === 'in' ? 'Length should be between 1 and 47 inches.' : 'Length should be between 1 and 120 cm.')
+    : ''
+  const canSave = Boolean(formDate) && (weight != null || height != null) && !formProblem
+
+  function saveEntry(e) {
+    e?.preventDefault()
+    if (!canSave) return
     const next = [...entries, { date: formDate, weight, height }]
     setEntries(next)
     writeState('growthEntries', next)
-    setFormWeight('')
+    setFormLb('')
+    setFormOz('')
+    setFormKg('')
     setFormHeight('')
-    setShowForm(false)
+    setFormDate(todayInput())
+    setShowDate(false)
+    setJustSaved(true)
   }
 
   function deleteEntry(idx) {
@@ -147,6 +256,16 @@ export default function GrowthHealth({ profile, onProfileChange }) {
     })
     setEntries(next)
     writeState('growthEntries', next)
+  }
+
+  const fieldLabel = { display: 'block', fontSize: '11px', fontWeight: '700', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }
+  const labelRow = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '6px', minHeight: '22px' }
+  const unitTag = { position: 'absolute', right: '11px', top: '50%', transform: 'translateY(-50%)', fontSize: '12px', fontWeight: 600, color: '#9ca3af', pointerEvents: 'none' }
+  // 16px text keeps iPhones from zooming the page when a box is tapped.
+  const FIELD = {
+    width: '100%', fontSize: '16px', padding: '11px 12px', boxSizing: 'border-box',
+    borderRadius: '12px', border: '1.5px solid #e5e7eb', outline: 'none', fontFamily: 'inherit',
+    background: '#faf9ff', color: '#1e1b4b',
   }
 
   const btnBase = {
@@ -183,6 +302,98 @@ export default function GrowthHealth({ profile, onProfileChange }) {
 
       {sex && (
         <>
+          {/* Add a measurement: always open, first on the page. */}
+          <form onSubmit={saveEntry} style={{
+            background: '#fff', borderRadius: '20px', padding: '16px',
+            marginBottom: '14px', boxShadow: '0 4px 20px rgba(100,100,180,0.07)',
+          }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '10px', marginBottom: '12px' }}>
+              <p style={{ margin: 0, fontSize: '15px', fontWeight: '700', color: '#1e1b4b' }}>Add a measurement</p>
+              {!showDate && (
+                <button type="button" onClick={() => setShowDate(true)} style={{ border: 'none', background: 'none', padding: 0, color: '#7C6FF7', fontSize: '12px', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>
+                  Today · change date
+                </button>
+              )}
+            </div>
+
+            {enriched.length === 0 && (
+              <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#6b7280', lineHeight: 1.5 }}>
+                Add {babyName}'s weight or length and we'll place {sex === 'M' ? 'him' : sex === 'F' ? 'her' : 'them'} on the WHO growth chart. Either one is enough.
+              </p>
+            )}
+
+            <div style={{ display: 'flex', gap: '14px', alignItems: 'flex-end' }}>
+              <div style={{ flex: 3, minWidth: 0 }}>
+                <div style={labelRow}>
+                  <span style={{ ...fieldLabel, marginBottom: 0 }}>Weight</span>
+                  <UnitSwitch label="Weight unit" value={units.weight} onChange={v => chooseUnit('weight', v)} options={[{ value: 'lb', label: 'lb·oz' }, { value: 'kg', label: 'kg' }]} />
+                </div>
+                {units.weight === 'kg' ? (
+                  <label style={{ display: 'block', position: 'relative' }}>
+                    <input ref={lbRef} type="number" inputMode="decimal" min="0" max="32" step="0.01" placeholder="0"
+                      aria-label="Weight, kilograms" value={formKg} onChange={e => setFormKg(e.target.value)}
+                      style={{ ...FIELD, paddingRight: '32px' }} />
+                    <span style={unitTag}>kg</span>
+                  </label>
+                ) : (
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <label style={{ flex: 1, minWidth: 0, position: 'relative' }}>
+                      <input ref={lbRef} type="number" inputMode="numeric" min="0" max="70" step="1" placeholder="0"
+                        aria-label="Weight, pounds" value={formLb} onChange={e => setFormLb(e.target.value)}
+                        style={{ ...FIELD, paddingRight: '30px' }} />
+                      <span style={unitTag}>lb</span>
+                    </label>
+                    <label style={{ flex: 1, minWidth: 0, position: 'relative' }}>
+                      <input type="number" inputMode="decimal" min="0" max="15.9" step="0.1" placeholder="0"
+                        aria-label="Weight, ounces" value={formOz} onChange={e => setFormOz(e.target.value)}
+                        style={{ ...FIELD, paddingRight: '30px' }} />
+                      <span style={unitTag}>oz</span>
+                    </label>
+                  </div>
+                )}
+              </div>
+              <div style={{ flex: 2, minWidth: 0 }}>
+                <div style={labelRow}>
+                  <span style={{ ...fieldLabel, marginBottom: 0 }}>Length</span>
+                  <UnitSwitch label="Length unit" value={units.length} onChange={v => chooseUnit('length', v)} options={[{ value: 'cm', label: 'cm' }, { value: 'in', label: 'in' }]} />
+                </div>
+                <label style={{ display: 'block', position: 'relative' }}>
+                  <input type="number" inputMode="decimal" min="0" max={units.length === 'in' ? 47 : 120} step="0.1" placeholder="0"
+                    aria-label={units.length === 'in' ? 'Length or height, inches' : 'Length or height, centimetres'} value={formHeight} onChange={e => setFormHeight(e.target.value)}
+                    style={{ ...FIELD, paddingRight: '34px' }} />
+                  <span style={unitTag}>{units.length}</span>
+                </label>
+              </div>
+            </div>
+
+            {showDate && (
+              <label style={{ display: 'block', marginTop: '12px' }}>
+                <span style={fieldLabel}>Measured on</span>
+                <input type="date" value={formDate} max={todayInput()} onChange={e => setFormDate(e.target.value)} style={FIELD} />
+              </label>
+            )}
+
+            {formProblem && (
+              <p style={{ margin: '10px 0 0', fontSize: '12.5px', color: '#b91c1c' }}>{formProblem}</p>
+            )}
+
+            <button type="submit" disabled={!canSave} style={{
+              width: '100%', marginTop: '14px', padding: '13px', borderRadius: '14px', border: 'none',
+              background: canSave ? 'linear-gradient(135deg, #7C6FF7, #a78bfa)' : '#e5e7eb',
+              color: canSave ? '#fff' : '#9ca3af', fontSize: '15px', fontWeight: '600', fontFamily: 'inherit',
+              cursor: canSave ? 'pointer' : 'not-allowed',
+              boxShadow: canSave ? '0 4px 14px rgba(124,111,247,0.3)' : 'none',
+            }}>
+              Save
+            </button>
+
+            {justSaved && (
+              <p role="status" style={{ margin: '10px 0 0', fontSize: '12.5px', fontWeight: 600, color: '#15803d', textAlign: 'center' }}>
+                ✓ Saved. It's on the chart below.
+              </p>
+            )}
+          </form>
+
           {/* Current percentile summary */}
           {latest && (
             <div style={{
@@ -195,10 +406,10 @@ export default function GrowthHealth({ profile, onProfileChange }) {
                   borderTop: '3px solid #10b981',
                 }}>
                   <div style={{ fontSize: '18px', fontWeight: '800', color: '#1e1b4b' }}>
-                    {latest.weight} lbs
+                    {formatWeight(latest.weight, units.weight)}
                   </div>
                   <div style={{ fontSize: '11px', color: '#10b981', fontWeight: '700', marginTop: '2px' }}>
-                    {ordinal(getPercentile(latest.ageMonths, latest.weight / 2.205, sex, 'weight'))} %ile
+                    {ordinal(getPercentile(latest.ageMonths, latest.weight / LB_PER_KG, sex, 'weight'))} %ile
                   </div>
                   <div style={{ fontSize: '10px', color: '#9ca3af', marginTop: '2px' }}>Weight</div>
                 </div>
@@ -210,7 +421,7 @@ export default function GrowthHealth({ profile, onProfileChange }) {
                   borderTop: '3px solid #7C6FF7',
                 }}>
                   <div style={{ fontSize: '18px', fontWeight: '800', color: '#1e1b4b' }}>
-                    {latest.height} cm
+                    {formatLength(latest.height, units.length)}
                   </div>
                   <div style={{ fontSize: '11px', color: '#7C6FF7', fontWeight: '700', marginTop: '2px' }}>
                     {ordinal(getPercentile(latest.ageMonths, latest.height, sex, 'height'))} %ile
@@ -219,34 +430,6 @@ export default function GrowthHealth({ profile, onProfileChange }) {
                 </div>
               )}
               {latest.weight == null && latest.height == null && null}
-            </div>
-          )}
-
-          {/* No measurements yet: one card, one ask. The chart appears with the first entry. */}
-          {enriched.length === 0 && !showForm && (
-            <div style={{
-              background: '#fff', borderRadius: '20px', padding: '24px 20px',
-              marginBottom: '14px', boxShadow: '0 4px 20px rgba(100,100,180,0.07)',
-              textAlign: 'center',
-            }}>
-              <div style={{ fontSize: '34px', marginBottom: '8px' }}>📈</div>
-              <p style={{ margin: '0 0 6px', fontSize: '15px', fontWeight: '700', color: '#1e1b4b' }}>
-                Where does {babyName} sit on the curve?
-              </p>
-              <p style={{ margin: '0 0 18px', fontSize: '13px', color: '#6b7280', lineHeight: 1.6 }}>
-                Add {babyName}'s first weight or length and we'll place {sex === 'M' ? 'him' : sex === 'F' ? 'her' : 'them'} on the WHO growth chart.
-              </p>
-              <button
-                onClick={() => setShowForm(true)}
-                style={{
-                  width: '100%', padding: '14px', borderRadius: '14px', border: 'none',
-                  background: 'linear-gradient(135deg, #7C6FF7, #a78bfa)',
-                  color: '#fff', fontSize: '15px', fontWeight: '600',
-                  cursor: 'pointer', boxShadow: '0 4px 14px rgba(124,111,247,0.3)',
-                }}
-              >
-                + Add the first measurement
-              </button>
             </div>
           )}
 
@@ -279,7 +462,7 @@ export default function GrowthHealth({ profile, onProfileChange }) {
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', paddingLeft: '4px' }}>
               <span style={{ fontSize: '12px', fontWeight: '700', color: '#1e1b4b' }}>
-                {metric === 'weight' ? 'Weight (lbs)' : 'Length/Height (cm)'}
+                {metric === 'weight' ? `Weight (${units.weight === 'kg' ? 'kg' : 'lbs'})` : `Length/Height (${units.length})`}
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '10px', color: '#9ca3af' }}>
@@ -290,96 +473,11 @@ export default function GrowthHealth({ profile, onProfileChange }) {
                 </span>
               </div>
             </div>
-            <GrowthChart entries={enriched} sex={sex} metric={metric} />
+            <GrowthChart entries={enriched} sex={sex} metric={metric} unit={metric === 'weight' ? units.weight : units.length} />
             <p style={{ fontSize: '10px', color: '#c4c4d4', textAlign: 'center', margin: '6px 0 0', lineHeight: 1.5 }}>
               Shaded bands show WHO 3rd–97th and 15th–85th percentile ranges
             </p>
           </div>
-          )}
-
-          {/* Add entry button */}
-          {!showForm && enriched.length > 0 && (
-            <button
-              onClick={() => setShowForm(true)}
-              style={{
-                width: '100%', padding: '14px', borderRadius: '14px', border: 'none',
-                background: 'linear-gradient(135deg, #7C6FF7, #a78bfa)',
-                color: '#fff', fontSize: '15px', fontWeight: '600',
-                cursor: 'pointer', marginBottom: '14px',
-                boxShadow: '0 4px 14px rgba(124,111,247,0.3)',
-              }}
-            >
-              + Add Measurement
-            </button>
-          )}
-
-          {/* Add entry form */}
-          {showForm && (
-            <div style={{
-              background: '#fff', borderRadius: '20px', padding: '20px',
-              marginBottom: '14px', boxShadow: '0 4px 20px rgba(100,100,180,0.07)',
-            }}>
-              <p style={{ margin: '0 0 16px', fontSize: '15px', fontWeight: '700', color: '#1e1b4b' }}>
-                New Measurement
-              </p>
-
-              <label style={{ display: 'block', marginBottom: '12px' }}>
-                <span style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
-                  Date
-                </span>
-                <input type="date" value={formDate}
-                  max={new Date().toISOString().split('T')[0]}
-                  onChange={e => setFormDate(e.target.value)}
-                  style={{
-                    width: '100%', fontSize: '15px', padding: '11px 14px',
-                    borderRadius: '10px', border: '2px solid #e5e7eb', outline: 'none', boxSizing: 'border-box',
-                  }}
-                />
-              </label>
-
-              <div style={{ display: 'flex', gap: '10px', marginBottom: '16px' }}>
-                <label style={{ flex: 1 }}>
-                  <span style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
-                    Weight (lbs)
-                  </span>
-                  <input type="number" step="0.1" min="0" max="70" placeholder="e.g. 15.9"
-                    value={formWeight} onChange={e => setFormWeight(e.target.value)}
-                    style={{
-                      width: '100%', fontSize: '15px', padding: '11px 14px',
-                      borderRadius: '10px', border: '2px solid #e5e7eb', outline: 'none', boxSizing: 'border-box',
-                    }}
-                  />
-                </label>
-                <label style={{ flex: 1 }}>
-                  <span style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
-                    Length/Height (cm)
-                  </span>
-                  <input type="number" step="0.1" min="0" max="120" placeholder="e.g. 68.5"
-                    value={formHeight} onChange={e => setFormHeight(e.target.value)}
-                    style={{
-                      width: '100%', fontSize: '15px', padding: '11px 14px',
-                      borderRadius: '10px', border: '2px solid #e5e7eb', outline: 'none', boxSizing: 'border-box',
-                    }}
-                  />
-                </label>
-              </div>
-
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <button onClick={() => setShowForm(false)} style={{
-                  ...btnBase, background: '#f3f4f6', color: '#9ca3af',
-                }}>Cancel</button>
-                <button
-                  onClick={saveEntry}
-                  disabled={!formDate || (!formWeight && !formHeight)}
-                  style={{
-                    ...btnBase, flex: 2,
-                    background: (formWeight || formHeight) ? 'linear-gradient(135deg,#7C6FF7,#a78bfa)' : '#e5e7eb',
-                    color: (formWeight || formHeight) ? '#fff' : '#9ca3af',
-                    cursor: (formWeight || formHeight) ? 'pointer' : 'not-allowed',
-                  }}
-                >Save</button>
-              </div>
-            </div>
           )}
 
           {/* Measurement history */}
@@ -403,15 +501,15 @@ export default function GrowthHealth({ profile, onProfileChange }) {
                     <div style={{ display: 'flex', gap: '12px' }}>
                       {e.weight != null && (
                         <span style={{ fontSize: '13px', fontWeight: '700', color: '#1e1b4b' }}>
-                          ⚖️ {e.weight} lbs
+                          ⚖️ {formatWeight(e.weight, units.weight)}
                           <span style={{ fontSize: '11px', color: '#10b981', fontWeight: '600', marginLeft: '4px' }}>
-                            {ordinal(getPercentile(e.ageMonths, e.weight / 2.205, sex, 'weight'))}
+                            {ordinal(getPercentile(e.ageMonths, e.weight / LB_PER_KG, sex, 'weight'))}
                           </span>
                         </span>
                       )}
                       {e.height != null && (
                         <span style={{ fontSize: '13px', fontWeight: '700', color: '#1e1b4b' }}>
-                          📏 {e.height} cm
+                          📏 {formatLength(e.height, units.length)}
                           <span style={{ fontSize: '11px', color: '#7C6FF7', fontWeight: '600', marginLeft: '4px' }}>
                             {ordinal(getPercentile(e.ageMonths, e.height, sex, 'height'))}
                           </span>
